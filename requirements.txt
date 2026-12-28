@@ -1,0 +1,10 @@
+numpy
+pandas
+scipy
+pvlib>=0.11
+requests
+streamlit>=1.40
+plotly
+folium
+scikit-learn
+joblib
