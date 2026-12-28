@@ -48,7 +48,7 @@ with live:
                 st.session_state.minute = (st.session_state.minute + 10) % len(df)
             n = st.slider("Minute of day", 0, len(df) - 1, key="minute")
             t, r = df.index[n], df.iloc[n]
-            st.image(scene(r, t), width=800)
+            st.image(scene(r, t, site), width=800)
             c = st.columns(5)
             for col, (lab, val) in zip(c, [("Light on panel", f"{r.poa:.0f} W/m²"),
                     ("Cell temp", f"{r.cell_temp:.1f} °C"), ("Wind", f"{r.wind:.1f} m/s"),
@@ -73,11 +73,34 @@ with log:
     a, b = st.columns(2)
     start = a.date_input("From", date.today() - timedelta(372))
     end = b.date_input("To", date.today() - timedelta(7))
+    st.markdown("**Do not log these hours**")
+    skip_hours = st.toggle("Skip these hours (night)", value=True)
+    c, e = st.columns(2)
+    hours = list(range(24))
+    skip_from = c.selectbox("From hour", hours, index=18, format_func=lambda h: f"{h:02d}:00",
+                            disabled=not skip_hours)
+    skip_to = e.selectbox("To hour", hours, index=6, format_func=lambda h: f"{h:02d}:00",
+                          disabled=not skip_hours)
+    st.caption("Start is inclusive, end is exclusive. Times wrap past midnight; equal hours skip nothing.")
     if st.button("Create datalog"):
         with st.spinner("Simulating..."):
-            d = sim.simulate(sim.add_clouds(sim.to_minutes(get(lat, lon, start, end))), site, panel)
-            st.session_state.log = csv(d)
-        st.success(f"{len(d):,} rows ready")
+            w = sim.add_clouds(sim.to_minutes(get(lat, lon, start, end)))
+            removed = 0
+            if skip_hours and skip_from != skip_to:
+                h = w.index.hour
+                mask = ((h >= skip_from) | (h < skip_to)) if skip_from > skip_to else ((h >= skip_from) & (h < skip_to))
+                removed = int(mask.sum())
+                w = w[~mask]
+            if w.empty:
+                st.session_state.pop("log", None)
+                st.warning("No rows left after skipping those hours. Adjust the dates or hour range.")
+            else:
+                d = sim.simulate(w, site, panel)
+                st.session_state.log = csv(d)
+                msg = f"{len(d):,} rows ready"
+                if removed:
+                    msg += f" (skipped {removed:,} rows from {skip_from:02d}:00 to {skip_to:02d}:00)"
+                st.success(msg)
     if "log" in st.session_state:
         st.download_button("Download datalog.csv", st.session_state.log, "datalog.csv")
 
